@@ -266,3 +266,158 @@ Set these in Vercel dashboard under Project → Settings → Environment Variabl
 | `CLAUDE.md` | Full programming spec — read before writing any code |
 | `prototype/Cyclist S&C Program.html` | High-fidelity prototype — visual + interaction reference |
 | `prototype/sc-data.js` | All program data (exercises, blocks, system prompt, gym swaps) |
+
+
+## Implementation Plan of released            
+
+  Release 1 — Bug Fixes (do this week, ~2 hours)                                                                        
+   
+  These are things that are actively wrong today. All are isolated changes with no dependencies between them.           
+                                                            
+  ┌─────┬─────────────────────────────────────────────────────────────────────┬─────────────────────────────┬────────┐  
+  │  #  │                                 Fix                                 │        Files touched        │ Effort │
+  ├─────┼─────────────────────────────────────────────────────────────────────┼─────────────────────────────┼────────┤
+  │ 1.1 │ Escalation sort: replace localeCompare with numeric week sort       │ lib/utils.ts                │ 5 min  │
+  ├─────┼─────────────────────────────────────────────────────────────────────┼─────────────────────────────┼────────┤
+  │ 1.2 │ KG field: hide on band/bodyweight upper exercises; show on loaded   │ components/ExerciseCard.tsx │ 10 min │  
+  │     │ core (farmer carry)                                                 │                             │        │  
+  ├─────┼─────────────────────────────────────────────────────────────────────┼─────────────────────────────┼────────┤  
+  │ 1.3 │ ExerciseCard key: change key={i} to key={e.ex} across BlockSection  │ components/BlockSection.tsx │ 5 min  │  
+  │     │ and WeekCard                                                        │                             │        │  
+  ├─────┼─────────────────────────────────────────────────────────────────────┼─────────────────────────────┼────────┤
+  │ 1.4 │ Dead code: remove settingsDefaults from utils.ts                    │ lib/utils.ts                │ 2 min  │  
+  └─────┴─────────────────────────────────────────────────────────────────────┴─────────────────────────────┴────────┘  
+   
+  Ordering constraints: None — all four are independent.                                                                
+                                                            
+  Hidden coupling: 1.2 and 1.3 both touch the exercise rendering path. Do them in the same commit so you only test once.
+   
+  Test cases:                                                                                                           
+  - Complete Block 1 Week 1, give it RPE 8 feedback. Complete Week 2, give RPE 8. Confirm escalation banner appears
+  (streak = 2). This validates 1.1 but is more important to confirm once you reach Block 3 (weeks 9–12 where the sort   
+  was broken).                                                                                                       
+  - Open an RDL card — confirm KG field appears. Open Band Pull-Apart — confirm KG field is gone. Open Farmer Carry —   
+  confirm KG field appears.                                                                                          
+  - Expand any exercise card, enter a value, collapse and re-expand — confirm state is preserved (key stability check   
+  for 1.3).
+                                                                                                                        
+  ---                                                       
+  Release 2 — Data Reliability (~3 hours)                                                                               
+                                                            
+  Prevents silent data loss. Both items touch ProgramApp.tsx + FeedbackPanel.tsx — do together to avoid two rounds of
+  testing.                                                                                                              
+   
+  ┌─────┬────────────────────────────────────────────────────────────────────┬──────────────────────────────┬────────┐  
+  │  #  │                                Fix                                 │        Files touched         │ Effort │
+  ├─────┼────────────────────────────────────────────────────────────────────┼──────────────────────────────┼────────┤
+  │ 2.1 │ Error handling on all Supabase writes: capture error, set          │ components/ProgramApp.tsx    │ 30 min │
+  │     │ saveError state                                                    │                              │        │
+  ├─────┼────────────────────────────────────────────────────────────────────┼──────────────────────────────┼────────┤  
+  │ 2.2 │ Save indicator: render "⚠ Save failed" banner when saveError is    │ components/ProgramApp.tsx    │ 20 min │
+  │     │ true                                                               │                              │        │  
+  ├─────┼────────────────────────────────────────────────────────────────────┼──────────────────────────────┼────────┤
+  │ 2.3 │ Feedback submit: enable button when RPE slider moved from default  │ components/FeedbackPanel.tsx │ 10 min │  
+  │     │ (5), not only when text fields filled                              │                              │        │
+  └─────┴────────────────────────────────────────────────────────────────────┴──────────────────────────────┴────────┘  
+                                                            
+  Ordering constraints: 2.1 must precede 2.2 (banner needs the error state). 2.3 is independent.                        
+   
+  Hidden coupling: The save error banner sits inside ProgramApp which controls layout. Placing it inside the <header> or
+   as a sticky top bar avoids layout shift on the week cards below.
+                                                                                                                        
+  Test cases:                                               
+  - Log a set, then disable your network connection, then mark a week complete. Confirm the "Save failed" banner
+  appears.                                                                                                              
+  - Re-enable network. Confirm the banner clears on next successful write (or on page reload + data reloads correctly).
+  - Open feedback panel, move RPE slider to 7, leave all text blank. Confirm submit button is now enabled. Submit —     
+  confirm coach response returns.                                                                                       
+  - Open feedback panel, leave RPE at 5, leave all text blank. Confirm submit button remains disabled.                  
+                                                                                                                        
+  ---                                                                                                                   
+  Release 3 — Flow Enforcement (~4 hours)                   
+                                                                                                                        
+  Spec compliance for progression gating. These two items share the same unlock-state logic and should ship together.
+                                                                                                                        
+  ┌─────┬──────────────────────────────────────────────────────────┬───────────────────────────────────────┬────────┐
+  │  #  │                           Fix                            │             Files touched             │ Effort │   
+  ├─────┼──────────────────────────────────────────────────────────┼───────────────────────────────────────┼────────┤
+  │ 3.1 │ Block gating: disable block tabs where the previous      │ components/Header.tsx,                │ 60 min │
+  │     │ block is not fully complete (all 4 weeks marked done)    │ components/ProgramApp.tsx             │        │
+  ├─────┼──────────────────────────────────────────────────────────┼───────────────────────────────────────┼────────┤   
+  │     │ Block 4 phase gate: if activeBlock >= 3 &&               │ components/ProgramApp.tsx (or new     │        │
+  │ 3.2 │ !cyclingPhase, render a phase-selection prompt before    │ PhaseGate component)                  │ 45 min │   
+  │     │ the week cards                                           │                                       │        │
+  └─────┴──────────────────────────────────────────────────────────┴───────────────────────────────────────┴────────┘   
+                                                            
+  Ordering constraints: 3.1 before 3.2 — the phase gate only matters if the user can actually reach Block 4, which 3.1  
+  controls.
+                                                                                                                        
+  Hidden coupling:                                          
+  - 3.1 requires defining "block complete" as a derived value: block.weeks.every(w => completed[bc(block.id, w.n)]).
+  This already exists implicitly in blockDone === 4 in ProgramApp. Extract it into a helper so both Header and          
+  ProgramApp share the same definition.                                                                       
+  - 3.2 will need the onPhaseChange handler — it already exists in Header, but the gate prompt lives in the main content
+   area. Pass onPhaseChange down or lift the phase selector into the gate prompt itself.                                
+  - Important: Currently switching block tabs saves active_block to user_settings. If tabs are locked, ensure the save  
+  still fires when a block is unlocked and selected for the first time.                                               
+  - If you add a "deload RPE ≥6 → don't advance" guard later, it slots into the same gate check in 3.1. Design the gate 
+  as a function canAdvanceToBlock(n) not inline conditional, so that guard can be added in one place.
+                                                                                                                        
+  Test cases:                                               
+  - Fresh session (no weeks complete). Confirm Blocks 2, 3, 4 tabs are locked/disabled.                                 
+  - Mark all 4 weeks of Block 1 complete. Confirm Block 2 tab unlocks.                                                  
+  - Navigate to Block 4 with all 3 rebuild blocks complete but no cycling phase selected. Confirm phase gate renders and
+   week cards are hidden.                                                                                               
+  - Select a cycling phase from the gate. Confirm week cards appear and phase is saved (persists on reload).            
+                                                                                                                        
+  ---                                                                                                                   
+  Release 4 — UX Polish (when time allows)                  
+                                                                                                                        
+  Low-risk, independent improvements. None block any other release.
+                                                                                                                        
+  ┌─────┬────────────────────────────────────────────────┬─────────────────────────────────────────────────┬────────┐
+  │  #  │                      Fix                       │                  Files touched                  │ Effort │   
+  ├─────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────┼────────┤
+  │ 4.1 │ RPE bar colour: thread color prop from         │ components/RPEBar.tsx, components/WeekCard.tsx  │ 15 min │
+  │     │ WeekCard through to RPEBar                     │                                                 │        │
+  ├─────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────┼────────┤   
+  │     │ MicroSession done ticks: pass onLogSets and a  │ components/MicroSession.tsx,                    │        │
+  │ 4.2 │ sessionKey through MicroSession to             │ components/WeekCard.tsx,                        │ 45 min │   
+  │     │ ExerciseCard                                   │ components/ProgramApp.tsx                       │        │
+  ├─────┼────────────────────────────────────────────────┼─────────────────────────────────────────────────┼────────┤   
+  │     │ Stale deployment banner: detect build ID       │                                                 │        │
+  │ 4.3 │ mismatch on focus/visibility change and prompt │ components/Header.tsx or app/layout.tsx         │ 60 min │   
+  │     │  reload                                        │                                                 │        │
+  └─────┴────────────────────────────────────────────────┴─────────────────────────────────────────────────┴────────┘   
+                                                            
+  Ordering constraints: None between items. 4.2 is the most complex — MicroSession logs need their own key format (e.g. 
+  b2-w5-micro-hip) and the progressToExerciseLogs helper needs updating to recognise them.
+                                                                                                                        
+  Hidden coupling:                                          
+  - 4.1: The color prop in RPEBar will require WeekCard to pass c.pill — this means RPEBar renders differently for
+  different week types. Test the deload (red) and overload (amber) weeks specifically.                                  
+  - 4.2: MicroSession logging needs a stable sessionKey per micro option selection. If the user switches between Hip
+  Stability / Trunk / Lower Primer tabs, the logged data for each should be stored separately or the component should   
+  warn that switching tabs resets the log. Decide this before implementing.                                             
+  - 4.3: Avoid service workers for this — a simple fetch('/api/build-id') returning the current deployment hash checked
+  against a value embedded at build time is sufficient. Vercel exposes VERCEL_GIT_COMMIT_SHA as an env var at build     
+  time.                                                                                                                 
+       
+  Test cases (4.2):                                                                                                     
+  - Complete a micro-session exercise in Block 2. Mark it done. Reload page. Confirm done state persists.               
+  - Switch micro tab (e.g. Hip Stability → Trunk). Confirm the first tab's log is preserved when switching back.        
+                                                                                                                        
+  ---                                                                                                                   
+  Narrative Summary                                         
+                                                                                                                        
+  Do Release 1 immediately — the escalation sort bug is live and will produce wrong streak counts once you reach Block
+  3. The KG field issue is visible every session. Both are 5-minute fixes.                                              
+   
+  Release 2 before you rely on the data — right now you have no visibility into failed Supabase writes. Before the      
+  exercise log data becomes meaningful to you (tracking load over weeks), you need confidence it's actually saving.
+                                                                                                                        
+  Release 3 before inviting anyone else to use the app — without block gating, a second user could skip directly to     
+  Block 4 and run an unsuitable program. It's also the fix that makes the app match its own stated design intent.
+                                                                                                                        
+  Release 4 is genuinely optional — the RPE bar colour is cosmetic, micro-session logging adds value only once you're   
+  deep into Block 2, and the stale deployment banner is a developer convenience more than a user need.
